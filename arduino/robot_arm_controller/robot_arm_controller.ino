@@ -1,366 +1,336 @@
-/**
- * ======================================================================================
- * 6-DOF / 3-6 DOF ENDÜSTRİYEL ROBOT KOLU ARDUINO C/C++ KONTROL YAZILIMI
- * Üniversite Robotik ve Mekatronik Öğrenci Projeleri İçin Özel Geliştirilmiştir.
- * ======================================================================================
- * Senaryo:
- * 1. Robot ilk açıldığında tüm eklemleri 0° (orta kalibrasyon) olan HOME pozisyonuna gider.
- * 2. Öğrencinin tanımladığı A Noktasına (X_A, Y_A, Z_A) sarsıntısız geçişle hareket eder.
- * 3. Belirlenen bekleme süresinden sonra B Noktasına (X_B, Y_B, Z_B) geçer.
- * 4. Döngüsel olarak bu hareketi tekrarlar veya Seri Port üzerinden anlık komut alır.
- *
- * Donanım Uyumluluğu:
- * - Standart Arduino Uno / Nano / Mega / ESP32
- * - PWM Servo Motorlar (MG996R, SG90, RDS3115 vb.)
- * - Doğrudan PWM Pinleri veya PCA9685 I2C 16-Kanal Sürücü (#define USE_PCA9685)
- * ======================================================================================
- */
-
+// 6 eksen | Arduino Uno | joint-quintic
+// A [mm, derece] = 430, -175, 330, 180, 0, 0
+// B [mm, derece] = 585, 360, 130, 180, 0, 0
+// d1 a2 d4 d6 [mm] = 350, 400, 380, 150. J2 mekanik sifiri dik.
+// Seri monitor 115200, yeni satir. Ilk komut HOME. Sonra A, B, AUTO veya STOP.
+// AUTO bir kez HOME -> A -> B izler. STOP son komutu tutar.
+// Konum geri bildirimi yoktur. Yazilim STOP komutu acil durdurma saglamaz.
 #include <Arduino.h>
-#include <math.h>
+#include <avr/pgmspace.h>
+#include <string.h>
+#include <Servo.h>
+Servo motors[6];
+const uint8_t outputPin[6] = {3, 5, 6, 9, 10, 11};
+const int8_t direction[6] = {1, 1, 1, 1, 1, 1};
+const uint8_t center[6] = {90, 90, 90, 90, 90, 90};
+const uint8_t lower[6] = {0, 0, 0, 0, 0, 0};
+const uint8_t upper[6] = {180, 180, 180, 180, 180, 180};
+const int16_t path[][6] PROGMEM = {
+  {0, 0, 0, 0, 0, 0},
+  {0, 0, 0, 0, 0, 0},
+  {0, 0, 0, 0, 0, 0},
+  {-1, -1, 0, 0, -1, -1},
+  {-1, -1, -1, 0, -3, -1},
+  {-2, -3, -2, 0, -6, -2},
+  {-4, -5, -3, 0, -10, -4},
+  {-6, -7, -4, 0, -15, -6},
+  {-9, -10, -6, 0, -22, -9},
+  {-13, -15, -8, 0, -31, -13},
+  {-18, -20, -11, 0, -42, -18},
+  {-23, -26, -14, 0, -54, -23},
+  {-29, -32, -18, 0, -69, -29},
+  {-37, -40, -23, 0, -86, -37},
+  {-45, -49, -28, 0, -105, -45},
+  {-54, -59, -33, 0, -127, -54},
+  {-64, -71, -40, 0, -150, -64},
+  {-75, -83, -47, 0, -176, -75},
+  {-87, -96, -54, 0, -205, -87},
+  {-101, -111, -62, 0, -236, -101},
+  {-115, -126, -71, 0, -269, -115},
+  {-130, -143, -80, 0, -304, -130},
+  {-146, -160, -90, 0, -342, -146},
+  {-163, -179, -101, 0, -382, -163},
+  {-181, -199, -112, 0, -423, -181},
+  {-199, -219, -123, 0, -467, -199},
+  {-219, -241, -135, 0, -513, -219},
+  {-239, -263, -148, 0, -561, -239},
+  {-260, -287, -161, 0, -611, -260},
+  {-282, -311, -175, 0, -662, -282},
+  {-305, -335, -188, 0, -715, -305},
+  {-328, -361, -203, 0, -769, -328},
+  {-351, -387, -217, 0, -824, -351},
+  {-376, -414, -232, 0, -881, -376},
+  {-400, -441, -248, 0, -938, -400},
+  {-425, -468, -263, 0, -997, -425},
+  {-451, -496, -279, 0, -1056, -451},
+  {-476, -524, -294, 0, -1116, -476},
+  {-502, -552, -310, 0, -1177, -502},
+  {-528, -581, -326, 0, -1237, -528},
+  {-554, -609, -342, 0, -1298, -554},
+  {-580, -638, -358, 0, -1359, -580},
+  {-605, -666, -374, 0, -1420, -605},
+  {-631, -695, -390, 0, -1480, -631},
+  {-657, -723, -406, 0, -1540, -657},
+  {-682, -751, -422, 0, -1599, -682},
+  {-707, -778, -437, 0, -1658, -707},
+  {-732, -805, -452, 0, -1716, -732},
+  {-756, -832, -467, 0, -1772, -756},
+  {-779, -858, -482, 0, -1828, -779},
+  {-803, -883, -496, 0, -1882, -803},
+  {-825, -908, -510, 0, -1935, -825},
+  {-847, -932, -524, 0, -1986, -847},
+  {-868, -956, -537, 0, -2035, -868},
+  {-888, -978, -549, 0, -2083, -888},
+  {-908, -1000, -562, 0, -2129, -908},
+  {-927, -1020, -573, 0, -2173, -927},
+  {-945, -1040, -584, 0, -2215, -945},
+  {-962, -1058, -595, 0, -2255, -962},
+  {-978, -1076, -605, 0, -2292, -978},
+  {-993, -1093, -614, 0, -2328, -993},
+  {-1007, -1108, -623, 0, -2361, -1007},
+  {-1020, -1123, -631, 0, -2391, -1020},
+  {-1032, -1136, -638, 0, -2420, -1032},
+  {-1043, -1148, -645, 0, -2446, -1043},
+  {-1053, -1159, -651, 0, -2470, -1053},
+  {-1062, -1170, -657, 0, -2491, -1062},
+  {-1071, -1179, -662, 0, -2510, -1071},
+  {-1078, -1186, -667, 0, -2527, -1078},
+  {-1084, -1193, -670, 0, -2542, -1084},
+  {-1089, -1199, -674, 0, -2555, -1089},
+  {-1094, -1204, -677, 0, -2565, -1094},
+  {-1098, -1208, -679, 0, -2574, -1098},
+  {-1101, -1212, -681, 0, -2581, -1101},
+  {-1103, -1214, -682, 0, -2587, -1103},
+  {-1105, -1216, -683, 0, -2591, -1105},
+  {-1106, -1218, -684, 0, -2593, -1106},
+  {-1107, -1218, -684, 0, -2595, -1107},
+  {-1107, -1219, -685, 0, -2596, -1107},
+  {-1107, -1219, -685, 0, -2596, -1107},
+  {-1107, -1219, -685, 0, -2596, -1107},
+  {-1107, -1219, -685, 0, -2596, -1107},
+  {-1107, -1219, -685, 0, -2596, -1107},
+  {-1107, -1219, -685, 0, -2596, -1107},
+  {-1107, -1219, -684, 0, -2596, -1107},
+  {-1106, -1220, -684, 0, -2596, -1106},
+  {-1106, -1220, -684, 0, -2596, -1106},
+  {-1105, -1221, -683, 0, -2596, -1105},
+  {-1104, -1221, -682, 0, -2597, -1104},
+  {-1103, -1223, -681, 0, -2597, -1103},
+  {-1101, -1224, -679, 0, -2597, -1101},
+  {-1099, -1225, -678, 0, -2597, -1099},
+  {-1097, -1227, -676, 0, -2597, -1097},
+  {-1095, -1229, -673, 0, -2597, -1095},
+  {-1092, -1232, -671, 0, -2597, -1092},
+  {-1088, -1235, -668, 0, -2598, -1088},
+  {-1084, -1238, -664, 0, -2598, -1084},
+  {-1080, -1242, -660, 0, -2598, -1080},
+  {-1075, -1245, -656, 0, -2599, -1075},
+  {-1070, -1250, -651, 0, -2599, -1070},
+  {-1064, -1255, -646, 0, -2599, -1064},
+  {-1058, -1260, -640, 0, -2600, -1058},
+  {-1051, -1265, -634, 0, -2600, -1051},
+  {-1044, -1272, -628, 0, -2601, -1044},
+  {-1036, -1278, -621, 0, -2601, -1036},
+  {-1027, -1285, -613, 0, -2602, -1027},
+  {-1018, -1293, -605, 0, -2603, -1018},
+  {-1009, -1301, -596, 0, -2603, -1009},
+  {-998, -1309, -587, 0, -2604, -998},
+  {-988, -1318, -577, 0, -2605, -988},
+  {-976, -1327, -567, 0, -2605, -976},
+  {-964, -1337, -556, 0, -2606, -964},
+  {-952, -1348, -545, 0, -2607, -952},
+  {-938, -1359, -533, 0, -2608, -938},
+  {-925, -1370, -521, 0, -2609, -925},
+  {-910, -1382, -508, 0, -2610, -910},
+  {-895, -1394, -494, 0, -2611, -895},
+  {-880, -1407, -480, 0, -2612, -880},
+  {-863, -1421, -466, 0, -2613, -863},
+  {-846, -1435, -451, 0, -2615, -846},
+  {-829, -1449, -435, 0, -2616, -829},
+  {-811, -1464, -419, 0, -2617, -811},
+  {-792, -1479, -402, 0, -2618, -792},
+  {-773, -1495, -385, 0, -2620, -773},
+  {-754, -1512, -367, 0, -2621, -754},
+  {-733, -1528, -349, 0, -2622, -733},
+  {-712, -1546, -330, 0, -2624, -712},
+  {-691, -1563, -311, 0, -2625, -691},
+  {-669, -1582, -292, 0, -2627, -669},
+  {-646, -1600, -271, 0, -2628, -646},
+  {-623, -1619, -251, 0, -2630, -623},
+  {-600, -1639, -230, 0, -2632, -600},
+  {-576, -1659, -208, 0, -2633, -576},
+  {-551, -1679, -186, 0, -2635, -551},
+  {-526, -1699, -164, 0, -2637, -526},
+  {-501, -1721, -141, 0, -2639, -501},
+  {-475, -1742, -118, 0, -2640, -475},
+  {-449, -1764, -94, 0, -2642, -449},
+  {-422, -1786, -70, 0, -2644, -422},
+  {-395, -1808, -46, 0, -2646, -395},
+  {-368, -1831, -21, 0, -2648, -368},
+  {-340, -1854, 4, 0, -2650, -340},
+  {-312, -1877, 29, 0, -2652, -312},
+  {-283, -1901, 55, 0, -2654, -283},
+  {-254, -1925, 81, 0, -2656, -254},
+  {-225, -1949, 107, 0, -2658, -225},
+  {-195, -1973, 133, 0, -2660, -195},
+  {-166, -1998, 160, 0, -2662, -166},
+  {-136, -2023, 187, 0, -2664, -136},
+  {-106, -2048, 214, 0, -2666, -106},
+  {-75, -2073, 241, 0, -2668, -75},
+  {-45, -2098, 269, 0, -2670, -45},
+  {-14, -2124, 296, 0, -2673, -14},
+  {17, -2149, 324, 0, -2675, 17},
+  {48, -2175, 352, 0, -2677, 48},
+  {79, -2201, 380, 0, -2679, 79},
+  {111, -2227, 408, 0, -2681, 111},
+  {142, -2253, 436, 0, -2683, 142},
+  {174, -2279, 464, 0, -2686, 174},
+  {205, -2305, 493, 0, -2688, 205},
+  {237, -2331, 521, 0, -2690, 237},
+  {268, -2357, 549, 0, -2692, 268},
+  {300, -2383, 577, 0, -2694, 300},
+  {331, -2409, 606, 0, -2697, 331},
+  {362, -2435, 634, 0, -2699, 362},
+  {394, -2461, 662, 0, -2701, 394},
+  {425, -2487, 690, 0, -2703, 425},
+  {456, -2512, 718, 0, -2705, 456},
+  {487, -2538, 745, 0, -2707, 487},
+  {518, -2563, 773, 0, -2710, 518},
+  {548, -2589, 801, 0, -2712, 548},
+  {579, -2614, 828, 0, -2714, 579},
+  {609, -2639, 855, 0, -2716, 609},
+  {639, -2664, 882, 0, -2718, 639},
+  {669, -2688, 909, 0, -2720, 669},
+  {698, -2713, 935, 0, -2722, 698},
+  {727, -2737, 961, 0, -2724, 727},
+  {756, -2761, 987, 0, -2726, 756},
+  {785, -2784, 1013, 0, -2728, 785},
+  {813, -2808, 1038, 0, -2730, 813},
+  {841, -2831, 1063, 0, -2732, 841},
+  {868, -2854, 1088, 0, -2734, 868},
+  {895, -2876, 1112, 0, -2736, 895},
+  {922, -2898, 1136, 0, -2738, 922},
+  {948, -2920, 1159, 0, -2740, 948},
+  {974, -2941, 1183, 0, -2741, 974},
+  {1000, -2962, 1206, 0, -2743, 1000},
+  {1025, -2983, 1228, 0, -2745, 1025},
+  {1049, -3003, 1250, 0, -2747, 1049},
+  {1073, -3023, 1271, 0, -2748, 1073},
+  {1097, -3043, 1293, 0, -2750, 1097},
+  {1120, -3062, 1313, 0, -2752, 1120},
+  {1142, -3080, 1333, 0, -2753, 1142},
+  {1164, -3098, 1353, 0, -2755, 1164},
+  {1185, -3116, 1372, 0, -2756, 1185},
+  {1206, -3133, 1391, 0, -2758, 1206},
+  {1227, -3150, 1409, 0, -2759, 1227},
+  {1246, -3166, 1427, 0, -2760, 1246},
+  {1266, -3182, 1444, 0, -2762, 1266},
+  {1284, -3198, 1461, 0, -2763, 1284},
+  {1302, -3213, 1477, 0, -2764, 1302},
+  {1320, -3227, 1493, 0, -2766, 1320},
+  {1336, -3241, 1508, 0, -2767, 1336},
+  {1353, -3254, 1522, 0, -2768, 1353},
+  {1368, -3267, 1536, 0, -2769, 1368},
+  {1383, -3280, 1550, 0, -2770, 1383},
+  {1398, -3292, 1563, 0, -2771, 1398},
+  {1412, -3303, 1575, 0, -2772, 1412},
+  {1425, -3314, 1587, 0, -2773, 1425},
+  {1437, -3324, 1598, 0, -2774, 1437},
+  {1449, -3334, 1609, 0, -2775, 1449},
+  {1461, -3344, 1619, 0, -2775, 1461},
+  {1471, -3353, 1629, 0, -2776, 1471},
+  {1482, -3361, 1638, 0, -2777, 1482},
+  {1491, -3369, 1647, 0, -2778, 1491},
+  {1500, -3377, 1655, 0, -2778, 1500},
+  {1509, -3384, 1662, 0, -2779, 1509},
+  {1517, -3390, 1670, 0, -2779, 1517},
+  {1524, -3396, 1676, 0, -2780, 1524},
+  {1531, -3402, 1682, 0, -2780, 1531},
+  {1537, -3407, 1688, 0, -2781, 1537},
+  {1543, -3412, 1693, 0, -2781, 1543},
+  {1548, -3416, 1698, 0, -2781, 1548},
+  {1553, -3420, 1702, 0, -2782, 1553},
+  {1557, -3424, 1706, 0, -2782, 1557},
+  {1561, -3427, 1709, 0, -2782, 1561},
+  {1565, -3430, 1712, 0, -2783, 1565},
+  {1568, -3432, 1715, 0, -2783, 1568},
+  {1570, -3434, 1718, 0, -2783, 1570},
+  {1573, -3436, 1720, 0, -2783, 1573},
+  {1574, -3438, 1721, 0, -2783, 1574},
+  {1576, -3439, 1723, 0, -2783, 1576},
+  {1577, -3440, 1724, 0, -2784, 1577},
+  {1578, -3441, 1725, 0, -2784, 1578},
+  {1579, -3442, 1725, 0, -2784, 1579},
+  {1580, -3442, 1726, 0, -2784, 1580},
+  {1580, -3443, 1726, 0, -2784, 1580},
+  {1580, -3443, 1726, 0, -2784, 1580},
+  {1580, -3443, 1727, 0, -2784, 1580},
+  {1580, -3443, 1727, 0, -2784, 1580},
+  {1580, -3443, 1727, 0, -2784, 1580}
+}; // Bir birim 0.02 derece. Tum noktalar flash belleginde.
+const int splitIndex = 80;
+const int lastIndex = sizeof(path)/sizeof(path[0])-1;
+const unsigned long approachMs = 2500UL;
+const unsigned long segmentMs = 4000UL;
+int current = 0, goal = 0;
+bool armed = false, sequence = false;
+unsigned long previous = 0;
+char command[12];
+uint8_t used = 0;
+bool overflowed = false;
 
-// --------------------------------------------------------------------------------------
-// 1. DONANIM VE SÜRÜCÜ AYARLARI
-// --------------------------------------------------------------------------------------
-// 0: Doğrudan Arduino PWM pinleri (Servo.h kütüphanesi kullanılır)
-// 1: PCA9685 I2C 16-Kanal PWM Sürücü Kartı (A4=SDA, A5=SCL)
-#define USE_PCA9685 0
-#define ACTIVE_DOF  6 // Aktif Eksen Sayısı: 3, 4, 5 veya 6 seçilebilir (Varsayılan: 6)
-
-#if USE_PCA9685
-  #include <Wire.h>
-  #include <Adafruit_PWMServoDriver.h>
-  Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver(0x40);
-  #define SERVOMIN  150 // 0 derece için pulse uzunluğu (4096 üzerinden)
-  #define SERVOMAX  600 // 180 derece için pulse uzunluğu
-#else
-  #include <Servo.h>
-  // Doğrudan Arduino Dijital PWM Pin Tanımları:
-  const int SERVO_PINS[6] = {3, 5, 6, 9, 10, 11}; // Eklem 1...6
-  Servo servos[6];
-#endif
-
-// --------------------------------------------------------------------------------------
-// 2. ROBOTUN MEKANİK BAĞLANTI UZUNLUKLARI (DH Parametreleri - mm Cinsinden)
-// Öğrencinin 3D baskı veya alüminyum robot ölçülerine göre güncellenebilir:
-// --------------------------------------------------------------------------------------
-const float LINK_D1 = 150.0; // Taban yüksekliği (Eklem 1 ekseni) [mm]
-const float LINK_A2 = 160.0; // Omuz - Dirsek kol uzunluğu        [mm]
-const float LINK_D4 = 150.0; // Dirsek - Bilek ön kol uzunluğu   [mm]
-const float LINK_D6 =  70.0; // Bilek merkezi - Uç Takım (TCP)   [mm]
-
-// --------------------------------------------------------------------------------------
-// 3. ÖĞRENCİ HEDEF NOKTALARI (Kartezyen Koordinatlar - mm Cinsinden)
-// --------------------------------------------------------------------------------------
-// A NOKTASI (Örnek: Malzeme Alma Noktası)
-const float POINT_A_X =  180.0;
-const float POINT_A_Y = -100.0;
-const float POINT_A_Z =  140.0;
-
-// B NOKTASI (Örnek: Malzeme Bırakma / Kaynak Bitiş Noktası)
-const float POINT_B_X =  160.0;
-const float POINT_B_Y =  120.0;
-const float POINT_B_Z =  200.0;
-
-// Hedef Takım Açısı (Roll, Pitch, Yaw - Derece cinsinden)
-// Pitch = 90°: Alet ucu tam aşağıya bakar (Pick & Place / Dikey Kaynak)
-const float TOOL_ROLL_DEG  =   0.0;
-const float TOOL_PITCH_DEG =  90.0;
-const float TOOL_YAW_DEG   =   0.0;
-
-// --------------------------------------------------------------------------------------
-// 4. HAREKET VE YUMUŞATMA (Anti-Jerk) PARAMETRELERİ
-// --------------------------------------------------------------------------------------
-// Her 1 derecelik servo hareketi arasındaki gecikme (milisaniye)
-// Değeri artırırsanız robot daha yavaş ve sarsıntısız hareket eder.
-const int STEP_DELAY_MS   = 15;  // 10 - 25 ms arası idealdir
-const int DWELL_TIME_MS   = 1500; // Noktalarda bekleme süresi (1.5 sn)
-
-// Servo Kalibrasyon ve Sıfır Noktası Dengeleme (Fiziksel 90° = Kinematik 0°)
-// Kinematik açıları (-90° ile +90°) servo fiziksel açısına (0° - 180°) dönüştürür.
-const float SERVO_CALIB_CENTER[6] = {90.0, 90.0, 90.0, 90.0, 90.0, 90.0};
-const int   SERVO_DIR[6]          = { 1,   1,   1,   1,   1,   1}; // Yön tersleme: -1 veya 1
-const float SERVO_MIN_DEG[6]      = { 0.0, 10.0, 15.0,  0.0,  0.0,  0.0};
-const float SERVO_MAX_DEG[6]      = {180.0, 170.0, 165.0, 180.0, 180.0, 180.0};
-
-// Mevcut ve Hedef Açı Durumları (Derece cinsinden)
-float currentJointsDeg[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0}; // Kinematik (0° = HOME)
-float targetJointsDeg[6]  = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
-
-// Otomatik döngü bayrağı (Seri porttan kapatılıp açılabilir)
-bool autoLoopEnabled = true;
-
-// --------------------------------------------------------------------------------------
-// 5. FONKSİYON PROTOTİPLERİ
-// --------------------------------------------------------------------------------------
-bool solveInverseKinematics(float x, float y, float z, float rollDeg, float pitchDeg, float yawDeg, float qDegOut[6]);
-void writeServoAngle(int jointIndex, float physicalAngle);
-void moveToJointAnglesSmooth(const float targetAngles[6]);
-void moveToCartesian(float x, float y, float z, const char* pointName);
-void checkSerialCommands();
-
-// --------------------------------------------------------------------------------------
-// SETUP: Başlangıç Ayarları
-// --------------------------------------------------------------------------------------
-void setup() {
-  Serial.begin(115200);
-  while (!Serial && millis() < 2000); // Seri port başlatma toleransı
-
-  Serial.println(F("\n========================================================"));
-  Serial.println(F("   6-DOF ROBOT KOLU ARDUINO KONTROL SISTEMI BASLATILDI  "));
-  Serial.println(F("========================================================"));
-
-#if USE_PCA9685
-  Serial.println(F("Surucu: PCA9685 I2C 16-Kanal PWM Aktif (0x40)"));
-  pwm.begin();
-  pwm.setPWMFreq(50); // Standart analog/dijital servo 50 Hz
-#else
-  Serial.println(F("Surucu: Standart Arduino PWM Pinleri (Servo.h)"));
-  for (int i = 0; i < ACTIVE_DOF; i++) {
-    servos[i].attach(SERVO_PINS[i]);
+bool commandFrame(int index, bool send) {
+  int pulse[6];
+  for(int j=0;j<6;j++) {
+    long angle = 50L * center[j] + direction[j]*(long)(int16_t)pgm_read_word(&path[index][j]);
+    if(angle < 50L*lower[j] || angle > 50L*upper[j]) return false;
+    // Ornek kalibrasyon. Gercek motora gore darbe araligini dogrulayin.
+    pulse[j] = 1000 + (angle*1000L+4500)/9000;
   }
-#endif
-
-  // Başlangıçta aktif servoları doğrudan HOME (0° kinematik = 90° fiziksel) yap
-  Serial.println(F("\n[1/3] Robot HOME (Sifir Noktasi) Pozisyonuna Gonderiliyor..."));
-  for (int i = 0; i < ACTIVE_DOF; i++) {
-    currentJointsDeg[i] = 0.0;
-    float phys = SERVO_CALIB_CENTER[i];
-    writeServoAngle(i, phys);
+  if(send) for(int j=0;j<6;j++) {
+    motors[j].writeMicroseconds(pulse[j]);
   }
-  delay(2000); // Mekanizmanın oturması için bekleme
-
-  Serial.println(F("✓ Robot HOME pozisyonunda hazir!"));
-  Serial.println(F("Komutlar: 'HOME', 'A', 'B', 'AUTO', 'GO X Y Z'\n"));
-}
-
-// --------------------------------------------------------------------------------------
-// LOOP: Ana Çalışma Döngüsü
-// --------------------------------------------------------------------------------------
-void loop() {
-  // 1. Seri porttan gelen öğrenci komutlarını kontrol et
-  checkSerialCommands();
-
-  if (autoLoopEnabled) {
-    // 2. A Noktasına Git
-    Serial.println(F(">>> A NOKTASINA HAREKET BASLATILIYOR..."));
-    moveToCartesian(POINT_A_X, POINT_A_Y, POINT_A_Z, "A Noktasi");
-    delay(DWELL_TIME_MS);
-
-    // 3. B Noktasına Git
-    Serial.println(F(">>> B NOKTASINA HAREKET BASLATILIYOR..."));
-    moveToCartesian(POINT_B_X, POINT_B_Y, POINT_B_Z, "B Noktasi");
-    delay(DWELL_TIME_MS);
-
-    // 4. Yeniden A Noktasına Dön (veya HOME)
-    Serial.println(F(">>> TEKRAR A NOKTASINA DONULUYOR..."));
-    moveToCartesian(POINT_A_X, POINT_A_Y, POINT_A_Z, "A Noktasi (Donus)");
-    delay(DWELL_TIME_MS);
-  } else {
-    delay(20);
-  }
-}
-
-// --------------------------------------------------------------------------------------
-// 6. TERS KİNEMATİK ÇÖZÜCÜ (Analitik Pieper Teoremi - Arduino C++)
-// Verilen X, Y, Z ve Euler yönelim açılarından eklem açılarını (q1...q6) hesaplar.
-// --------------------------------------------------------------------------------------
-bool solveInverseKinematics(float x, float y, float z, float rollDeg, float pitchDeg, float yawDeg, float qDegOut[6]) {
-  float rRad = rollDeg  * DEG_TO_RAD;
-  float pRad = pitchDeg * DEG_TO_RAD;
-  float yRad = yawDeg   * DEG_TO_RAD;
-
-  // Z-Y-X Euler Rotasyon Matrisinin 3. sütunu (Takım Z ekseni yaklaşım vektörü)
-  float zToolX = cos(yRad) * sin(pRad) * cos(rRad) + sin(yRad) * sin(rRad);
-  float zToolY = sin(yRad) * sin(pRad) * cos(rRad) - cos(yRad) * sin(rRad);
-  float zToolZ = cos(pRad) * cos(rRad);
-
-  // Adım 1: Bilek Merkezi (Wrist Center - Pw)
-  float xw, yw, zw;
-#if ACTIVE_DOF == 3
-  // 3-DOF: Takım ucu doğrudan önkolun bittiği noktadır
-  xw = x;
-  yw = y;
-  zw = z;
-#else
-  // 4, 5, 6-DOF: Takım flanş mesafesi (LINK_D6) geri çekilerek bilek merkezi bulunur
-  xw = x - LINK_D6 * zToolX;
-  yw = y - LINK_D6 * zToolY;
-  zw = z - LINK_D6 * zToolZ;
-#endif
-
-  // Adım 2: İlk 3 Eklem (q1, q2, q3) Geometrisi
-  float r_planar = sqrt(xw * xw + yw * yw);
-  float s_height = zw - LINK_D1;
-  float D2 = r_planar * r_planar + s_height * s_height;
-  float D  = sqrt(D2);
-
-  // Erişim Zarfı Kontrolü
-  float maxReach = LINK_A2 + LINK_D4;
-  float minReach = fabs(LINK_A2 - LINK_D4);
-  if (D > maxReach || D < minReach) {
-    Serial.print(F("HATA: Hedef nokta calisma alani disinda! Mesafe D: "));
-    Serial.print(D);
-    Serial.print(F(" mm, Max: "));
-    Serial.println(maxReach);
-    return false;
-  }
-
-  // q1 Açısı (Taban Dönüşü)
-  float q1 = atan2(yw, xw);
-
-  // q3 Açısı (Dirsek - Kosinüs Teoremi)
-  float cosGamma = (D2 - LINK_A2 * LINK_A2 - LINK_D4 * LINK_D4) / (2.0 * LINK_A2 * LINK_D4);
-  cosGamma = constrain(cosGamma, -1.0, 1.0);
-  float q3 = atan2(cosGamma, sqrt(1.0 - cosGamma * cosGamma)); // Elbow-Up dalı
-
-  // q2 Açısı (Omuz)
-  float Xp = LINK_A2 + LINK_D4 * sin(q3);
-  float Yp = -LINK_D4 * cos(q3);
-  float q2 = atan2(s_height, r_planar) - atan2(Yp, Xp);
-
-  // Adım 3: Bilek Oryantasyonu (q4, q5, q6)
-  float q4 = 0.0;
-  float q5 = 0.0;
-  float q6 = 0.0;
-
-#if ACTIVE_DOF >= 4
-  q5 = (pitchDeg * DEG_TO_RAD) - (q2 + q3);
-#endif
-#if ACTIVE_DOF >= 6
-  q6 = (yawDeg * DEG_TO_RAD) - q1;
-#endif
-
-  // Dereceye dönüştür
-  qDegOut[0] = q1 * RAD_TO_DEG;
-  qDegOut[1] = q2 * RAD_TO_DEG;
-  qDegOut[2] = q3 * RAD_TO_DEG;
-  qDegOut[3] = q4 * RAD_TO_DEG;
-  qDegOut[4] = q5 * RAD_TO_DEG;
-  qDegOut[5] = q6 * RAD_TO_DEG;
-
   return true;
 }
-
-// --------------------------------------------------------------------------------------
-// 7. SARSINTISIZ HAREKET MOTORU (Anti-Jerk Interpolator)
-// Eklem açılarını kademe kademe yumuşatarak fiziksel servo motorlara iletir.
-// --------------------------------------------------------------------------------------
-void moveToJointAnglesSmooth(const float targetAngles[6]) {
-  // En büyük açısal farkı bul (en çok hareket edecek eklem)
-  float maxDiff = 0.0;
-  for (int i = 0; i < ACTIVE_DOF; i++) {
-    float diff = fabs(targetAngles[i] - currentJointsDeg[i]);
-    if (diff > maxDiff) maxDiff = diff;
+void handleCommand() {
+  if(!strcmp(command,"STOP")) {
+    sequence=false; goal=current; Serial.println(F("Komut akisi durdu.")); return;
   }
-
-  // Toplam interpolasyon adım sayısı (en az 10 adım)
-  int steps = max(10, (int)(maxDiff * 1.5));
-
-  for (int s = 1; s <= steps; s++) {
-    // Kosinüs yumuşatma (S-Curve) katsayısı: 0.0 -> 1.0
-    float t = (float)s / (float)steps;
-    float factor = 0.5 * (1.0 - cos(t * PI));
-
-    for (int i = 0; i < ACTIVE_DOF; i++) {
-      float intermediateKinematic = currentJointsDeg[i] + factor * (targetAngles[i] - currentJointsDeg[i]);
-      
-      // Kinematik açıyı fiziksel servo açısına dönüştür
-      float physicalServoAngle = SERVO_CALIB_CENTER[i] + (intermediateKinematic * SERVO_DIR[i]);
-      physicalServoAngle = constrain(physicalServoAngle, SERVO_MIN_DEG[i], SERVO_MAX_DEG[i]);
-
-      writeServoAngle(i, physicalServoAngle);
+  if(!armed) {
+    if(strcmp(command,"HOME")) {Serial.println(F("Once HOME komutu gerekli."));return;}
+    for(int i=0;i<=lastIndex;i++) if(!commandFrame(i,false)) {
+      Serial.println(F("Limit hatasi. Cikislar kapali."));return;
     }
-    delay(STEP_DELAY_MS);
+    for(int i=0;i<6;i++) motors[i].attach(outputPin[i]);
+    armed=commandFrame(0,true); previous=millis();
+    Serial.println(F("HOME komutu gonderildi.")); return;
   }
-
-  // Son konumu kaydet
-  for (int i = 0; i < ACTIVE_DOF; i++) {
-    currentJointsDeg[i] = targetAngles[i];
-  }
+  if(!strcmp(command,"HOME")) goal=0;
+  else if(!strcmp(command,"A")) goal=splitIndex;
+  else if(!strcmp(command,"B")) goal=lastIndex;
+  else if(!strcmp(command,"AUTO")) goal=0;
+  else { Serial.println(F("HOME / A / B / AUTO / STOP")); return; }
+  sequence=!strcmp(command,"AUTO");previous=millis();
 }
-
-// --------------------------------------------------------------------------------------
-// 8. TEKİL SERVO YAZMA SÜRÜCÜSÜ (PWM veya PCA9685)
-// --------------------------------------------------------------------------------------
-void writeServoAngle(int jointIndex, float physicalAngle) {
-  if (jointIndex < 0 || jointIndex >= 6) return;
-
-#if USE_PCA9685
-  // 0 - 180 dereceyi SERVOMIN - SERVOMAX pulse aralığına haritala
-  int pulse = map((int)physicalAngle, 0, 180, SERVOMIN, SERVOMAX);
-  pwm.setPWM(jointIndex, 0, pulse);
-#else
-  servos[jointIndex].write((int)physicalAngle);
-#endif
+void setup() {
+  Serial.begin(115200);
+  Serial.println(F("Kalibrasyonu kontrol edin. Baslatma: HOME"));
 }
-
-// --------------------------------------------------------------------------------------
-// 9. KARTEZYEN KOORDİNATA GİTME YARDIMCISI
-// --------------------------------------------------------------------------------------
-void moveToCartesian(float x, float y, float z, const char* pointName) {
-  Serial.print(F("Hedef: "));
-  Serial.print(pointName);
-  Serial.print(F(" -> X: ")); Serial.print(x);
-  Serial.print(F(" Y: "));    Serial.print(y);
-  Serial.print(F(" Z: "));    Serial.println(z);
-
-  float solvedAngles[6];
-  if (solveInverseKinematics(x, y, z, TOOL_ROLL_DEG, TOOL_PITCH_DEG, TOOL_YAW_DEG, solvedAngles)) {
-    Serial.print(F("  Hesaplanan Eklem Acilari (q1..q6): ["));
-    for (int i = 0; i < 6; i++) {
-      Serial.print(solvedAngles[i], 1);
-      if (i < 5) Serial.print(F(", "));
-    }
-    Serial.println(F("] deg"));
-
-    moveToJointAnglesSmooth(solvedAngles);
-    Serial.println(F("  ✓ Konuma ulasildi."));
-  } else {
-    Serial.println(F("  ✗ Kinematik hesaplanamadi! Hedef atlandi."));
+void loop() {
+  while(Serial.available()) {
+    char c=Serial.read();
+    if(c=='\r'||c=='\n') {
+      if(used && !overflowed) {command[used]=0;handleCommand();}
+      used=0; overflowed=false;
+    } else if(used<sizeof(command)-1) command[used++]=c;
+    else overflowed=true;
   }
-}
-
-// --------------------------------------------------------------------------------------
-// 10. SERİ PORT KOMUT ARAYÜZÜ (Öğrencilerin Elle Test Edebilmesi İçin)
-// --------------------------------------------------------------------------------------
-void checkSerialCommands() {
-  if (Serial.available() > 0) {
-    String cmd = Serial.readStringUntil('\n');
-    cmd.trim();
-    cmd.toUpperCase();
-
-    if (cmd == "HOME") {
-      autoLoopEnabled = false;
-      Serial.println(F("[KOMUT] HOME Pozisyonuna gidiliyor..."));
-      float homeAngles[6] = {0, 0, 0, 0, 0, 0};
-      moveToJointAnglesSmooth(homeAngles);
-    } 
-    else if (cmd == "A") {
-      autoLoopEnabled = false;
-      Serial.println(F("[KOMUT] A Noktasina gidiliyor..."));
-      moveToCartesian(POINT_A_X, POINT_A_Y, POINT_A_Z, "A Noktasi (Manuel)");
-    } 
-    else if (cmd == "B") {
-      autoLoopEnabled = false;
-      Serial.println(F("[KOMUT] B Noktasina gidiliyor..."));
-      moveToCartesian(POINT_B_X, POINT_B_Y, POINT_B_Z, "B Noktasi (Manuel)");
-    } 
-    else if (cmd == "AUTO") {
-      autoLoopEnabled = !autoLoopEnabled;
-      Serial.print(F("[KOMUT] Otomatik Dongu: "));
-      Serial.println(autoLoopEnabled ? F("ACIK (A -> B -> A)") : F("KAPALI"));
-    } 
-    else if (cmd.startsWith("GO ")) {
-      autoLoopEnabled = false;
-      // GO X Y Z formatında koordinat ayrıştırma
-      float gx, gy, gz;
-      int count = sscanf(cmd.c_str(), "GO %f %f %f", &gx, &gy, &gz);
-      if (count == 3) {
-        moveToCartesian(gx, gy, gz, "Manuel Hedef");
-      } else {
-        Serial.println(F("Hatali format! Kullanim: GO <X> <Y> <Z> (Ornek: GO 180 0 150)"));
-      }
-    }
+  if(!armed) return;
+  if(current==goal && sequence) {sequence=false;goal=lastIndex;}
+  if(current==goal) return;
+  int next=current+(goal>current?1:-1);
+  int k=min(current,next);
+  unsigned long dt;
+  if(k<splitIndex) dt=((k+1)*approachMs)/splitIndex-(k*approachMs)/splitIndex;
+  else {
+    k-=splitIndex;
+    dt=((k+1)*segmentMs)/(lastIndex-splitIndex)-(k*segmentMs)/(lastIndex-splitIndex);
   }
+  if(millis()-previous<dt) return;
+  previous=millis();
+  if(!commandFrame(next,true)) {
+    goal=current;sequence=false;Serial.println(F("Servo limit hatasi."));return;
+  }
+  current=next;
+  if(current==goal) Serial.println(F("Komutlar gonderildi."));
 }

@@ -262,12 +262,15 @@ class RobotKinematics {
 
     if (cosHalfTheta >= 0.9995) {
       // Linear interpolation when very close
-      return {
+      const blended = {
         w: qa.w + t * (targetB.w - qa.w),
         x: qa.x + t * (targetB.x - qa.x),
         y: qa.y + t * (targetB.y - qa.y),
         z: qa.z + t * (targetB.z - qa.z)
       };
+      const length = Math.hypot(...Object.values(blended));
+      for (const key in blended) blended[key] /= length;
+      return blended;
     }
 
     const halfTheta = Math.acos(cosHalfTheta);
@@ -384,9 +387,10 @@ class RobotKinematics {
     const solutions = [];
 
     // Shoulder configurations: Front (0) vs Back (1)
+    const baseAngle = rFront < 1e-8 ? qCurrent[0] : Math.atan2(yw, xw);
     const shoulderConfigs = [
-      { name: "Omuz Ön (Front)", th1: Math.atan2(yw, xw), r: rFront, id: "Front" },
-      { name: "Omuz Arka (Back)", th1: Math.atan2(-yw, -xw), r: -rFront, id: "Back" }
+      { name: "Omuz Ön (Front)", th1: baseAngle, r: rFront, id: "Front" },
+      { name: "Omuz Arka (Back)", th1: baseAngle + Math.PI, r: -rFront, id: "Back" }
     ];
 
     // Elbow configurations: Up (0) vs Down (1)
@@ -444,7 +448,7 @@ class RobotKinematics {
           const th5 = Math.atan2(sinTh5, cosTh5);
 
           let th4, th6;
-          if (sinTh5Mag > 1e-4) {
+          if (sinTh5Mag > 1e-9) {
             if (wc.sign > 0) {
               th4 = Math.atan2(R36[1][2], R36[0][2]);
               th6 = Math.atan2(R36[2][1], -R36[2][0]);
@@ -461,12 +465,23 @@ class RobotKinematics {
           // Normalize angles to [-pi, pi]
           const qNorm = [
             RobotKinematics.normalizeAngle(th1),
-            RobotKinematics.normalizeAngle(th2),
+            RobotKinematics.normalizeAngle(th2 - (this.dh[1].thetaOffset || 0)),
             RobotKinematics.normalizeAngle(th3),
             RobotKinematics.normalizeAngle(th4),
             RobotKinematics.normalizeAngle(th5),
             RobotKinematics.normalizeAngle(th6)
           ];
+
+          // A joint can only wrap through an angle its actual stops permit.
+          if (this.dh[1].thetaOffset) {
+            qNorm.forEach((a, i) => {
+              for (const b of [a - 2 * Math.PI, a + 2 * Math.PI]) {
+                const deg = b * 180 / Math.PI;
+                if (deg >= this.dh[i].minDeg - 1e-8 && deg <= this.dh[i].maxDeg + 1e-8 &&
+                    Math.abs(b - qCurrent[i]) < Math.abs(qNorm[i] - qCurrent[i])) qNorm[i] = b;
+              }
+            });
+          }
 
           // Check joint limits
           let withinLimits = true;
@@ -481,7 +496,8 @@ class RobotKinematics {
           // Angular distance to current pose (weighted norm)
           let distance = 0;
           for (let i = 0; i < 6; i++) {
-            const diff = RobotKinematics.normalizeAngle(qNorm[i] - qCurrent[i]);
+            const diff = this.dh[1].thetaOffset ? qNorm[i] - qCurrent[i]
+              : RobotKinematics.normalizeAngle(qNorm[i] - qCurrent[i]);
             distance += diff * diff;
           }
           distance = Math.sqrt(distance);

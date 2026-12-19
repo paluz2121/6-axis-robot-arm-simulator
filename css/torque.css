@@ -1,0 +1,40 @@
+#torque-pane,#body-data{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+#drawer .torque-tabs button{padding:8px 5px}
+.torque-meta,.weight-key{display:flex;align-items:center;gap:8px;font-size:12px}
+.torque-meta{justify-content:space-between;color:var(--dim);font-family:var(--mono)}
+.torque-meta h2,.torque-meta h3{color:var(--text);font-family:Manrope,Arial,sans-serif}
+#taus th{font:650 11px Manrope,Arial,sans-serif}
+#taus td,#taus th{padding:4px}
+#taus tbody tr{cursor:pointer}
+#taus tbody tr:hover{background:#1d2631}
+#taus button{font:500 12px var(--mono);padding:4px 7px;border-radius:6px}
+#taus .selected{background:#f7af3310}
+#taus .selected button{background:#ffb336;color:#231503}
+#tau-value{font:500 19px var(--mono);color:var(--gold)}
+.torque-details{gap:8px;padding:10px 13px}
+.torque-terms,.torque-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));color:#b6c1cf;font-size:12px;gap:7px}
+.torque-terms div{display:grid;gap:3px}
+.torque-terms output,.torque-summary output,#total-mass,#home-load,#pid-result{font:500 13px/1.65 var(--mono);color:var(--text);overflow-wrap:anywhere}
+.torque-terms div:first-child output{color:var(--blue)}
+.torque-terms div:nth-child(2) output,#pid-result{color:var(--green)}
+#tau-state{font:500 12px var(--mono);color:var(--dim);white-space:pre-wrap;border-top:1px solid #303945;padding-top:8px}
+.torque-chart{height:174px;cursor:crosshair}
+.torque-summary{align-items:center;grid-template-columns:1.25fr 1fr 1fr;text-align:right;padding:10px 12px;background:#1b2129;border-radius:9px}
+.torque-summary>*:nth-child(3n+1){text-align:left}
+.weight-key{cursor:pointer}
+.weight-key b:first-child{color:#ffbc41}
+.weight-key b:nth-child(2){color:#6fe8ff}
+.body-link{background:#191f28;padding:12px;border:1px solid #313945;border-radius:9px}
+#drawer .body-link summary{color:var(--text)}
+.body-link summary span{font:500 12px var(--mono);color:var(--dim);float:right}
+.body-link .fields{margin-top:7px}
+.body-link .fields:first-of-type{margin-top:12px;grid-template-columns:1fr 1fr}
+#total-mass{padding:5px}
+#body-error:empty{display:none}
+#scale-table tr:last-child{color:var(--gold)}
+#torque-pane .formula{padding:7px 4px;background:#10151b;border-radius:6px}
+#torque-pane p b{color:var(--text)}
+@media(max-width:1150px){nav{gap:3px}nav button{font-size:13px;padding-inline:6px}}
+@media(max-width:990px){nav button .ico{display:none}}
+@media(max-width:410px){nav button{font-size:11px;padding-inline:2px}#taus th{font-size:10px}#taus td{font-size:11px}}
+@media(max-width:346px){nav button{font-size:10px}#drawer .torque-tabs button{font-size:11px;padding-inline:2px}}

@@ -572,6 +572,10 @@ class RobotEducationalApp {
     const dofSelect = document.getElementById('select-dof');
     if (dofSelect) {
       dofSelect.addEventListener('change', (e) => {
+        if (e.target.value === '6') {
+          window.location.href = 'index.html';
+          return;
+        }
         this.setDOF(parseInt(e.target.value, 10));
       });
     }
@@ -684,4 +688,5 @@ class RobotEducationalApp {
 window.addEventListener('DOMContentLoaded', () => {
   window.app = new RobotEducationalApp();
   window.app.init();
+  window.app.setDOF(Number(document.getElementById('select-dof').value));
 });
