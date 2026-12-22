@@ -2,17 +2,6 @@
 
 `index.html` dosyasını WebGL destekleyen bir tarayıcıda aç. Simülatör internet ve paket kurulumu gerektirmez. Windows'ta `start_simulator.bat` aynı sayfayı varsayılan tarayıcıda açar.
 
-## İlk deney
-
-1. Başlangıç görünümünde kol A noktasında bekler. **Home** ile mekanik sıfıra dön. **Oynat** ile HOME → A → B hareketini izle. A ve B etiketleri ilgili duruşlara gider.
-2. Bir eklem sürgüsünü hareket ettir veya modelin bir parçasını seç. **Dene** o eklemi kısa süre döndürür. Bir pozu saklamak için **A Konumu ata** veya **B Konumu ata** düğmesini kullan. Atama, uç konumu ve yönelimini saklar. Ters çözüm farklı bir duruş seçebilir.
-3. **Hedefler** bölümüne A ve B için mm cinsinden X, Y, Z ve derece cinsinden roll, pitch, yaw gir. Açı sırası Rz(yaw) · Ry(pitch) · Rx(roll). Aşağı bakan takım için örnek giriş (180°, 0°, 0°). **Yolu hesapla** ile doğrula.
-4. **Ders rehberi** içindeki üçüncü deneyde doğrusal kaynak ve eklem hareketini karşılaştır. Mavi çizgi seçili hareket, turuncu çizgi diğer yöntemdir. A ve B aynıyken aradaki yolların nasıl ayrıldığına bak.
-5. **Hesaplar** sekmesinde DH tablosunu, dönüşüm matrislerini, A için alternatif çözüm dallarını, Jakoben ve yük kestirimini incele. Çözüm seçimi tüm yolu yeniden doğrular. Hesap raporu açıları, konumu, hızı ve hareket kabiliyetini metin olarak verir.
-6. **Grafikler** üzerinde bir ana tıkla. Robot ve zaman çizgisi o ana gider. **Kod üretici** kayıtlı planı MATLAB veya Arduino dosyasına dönüştürür.
-
-Kamera fareyle döner, tekerlekle yakınlaşır. Katman menüsünde zemin, hedefler, DH eksenleri, A/B duruşları ve bilek erişim küresi bulunur. 1–6 tuşları ilgili eklemi seçer. Boşluk oynatır, sağ ve sol oklar 0,05 saniyelik adım atar.
-
 ## Model ve birimler
 
 Varsayılan boyutlar ayarlardan değiştirilebilir. Mekanik sıfırda omuz diktir. İkinci satırdaki 90° ofset sayesinde HOME konumundaki uç (530, 0, 750) mm'dedir. Bu referans bir sensör ölçümü değildir.
@@ -20,7 +9,7 @@ Varsayılan boyutlar ayarlardan değiştirilebilir. Mekanik sıfırda omuz dikti
 | Eksen | θ | d (mm) | a (mm) | α | Eklem aralığı |
 |---|---|---:|---:|---:|---:|
 | J1 | q₁ | 350 | 0 | 90° | ±180° |
-| J2 | q₂ + 90° | 0 | 400 | 0° | ±120° |
+| J2 | q₂ | 0 | 400 | 0° | ±120° |
 | J3 | q₃ | 0 | 0 | 90° | ±150° |
 | J4 | q₄ | 380 | 0 | −90° | ±180° |
 | J5 | q₅ | 0 | 0 | 90° | ±120° |
